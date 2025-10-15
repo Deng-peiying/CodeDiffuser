@@ -21,9 +21,9 @@ import tqdm
 import numpy as np
 import shutil
 from diffusion_policy.workspace.base_workspace import BaseWorkspace
-from diffusion_policy.policy.act_policy import ACTPolicy
-from diffusion_policy.dataset.base_dataset import BaseImageDataset
-from diffusion_policy.env_runner.base_image_runner import BaseImageRunner
+from diffusion_policy.policy.act_policy import ACTPolicy # ACT策略类
+from diffusion_policy.dataset.base_dataset import BaseImageDataset # 基础图像数据集类
+from diffusion_policy.env_runner.base_image_runner import BaseImageRunner # 基础环境运行器类
 from diffusion_policy.common.checkpoint_util import TopKCheckpointManager
 from diffusion_policy.common.json_logger import JsonLogger
 from diffusion_policy.common.pytorch_util import dict_apply, optimizer_to
@@ -31,12 +31,22 @@ from diffusion_policy.common.time_utils import get_time_now
 from diffusion_policy.model.diffusion.ema_model import EMAModel
 from diffusion_policy.model.common.lr_scheduler import get_scheduler
 
+# 注册OmegaConf解析器，用于在配置文件中使用eval函数
 OmegaConf.register_new_resolver("eval", eval, replace=True)
 
 class TrainACTWorkspace(BaseWorkspace):
+    """
+    ACT模型训练工作区类，继承自基础工作区类
+    负责管理ACT模型的训练过程，包括数据加载、模型训练、验证、评估等
+    """
     include_keys = ['global_step', 'epoch']
 
     def __init__(self, cfg: OmegaConf, output_dir=None):
+        """
+       初始化训练工作区
+       :param cfg: 配置参数（OmegaConf对象）
+       :param output_dir: 输出目录，用于保存日志、checkpoint等
+       """
         super().__init__(cfg, output_dir=output_dir)
 
         if hasattr(cfg, 'is_real'):
@@ -50,9 +60,11 @@ class TrainACTWorkspace(BaseWorkspace):
         np.random.seed(seed)
         random.seed(seed)
 
-        # configure model
+        # 配置模型（根据配置文件实例化ACT策略模型）
         self.model: ACTPolicy = hydra.utils.instantiate(cfg.policy)
 
+        # 初始化EMA模型（指数移动平均模型，用于提高模型稳定性）
+        # 注释：原代码中EMA模型部分被注释掉，可能处于调试阶段
         # self.ema_model: ACTPolicy = None
         # if cfg.training.use_ema:
         #     self.ema_model = copy.deepcopy(self.model)
@@ -63,21 +75,24 @@ class TrainACTWorkspace(BaseWorkspace):
         self.optimizer=self.model.configure_optimizers()
 
         # configure training state
-        self.global_step = 0
-        self.epoch = 0
+        self.global_step = 0   # 全局训练步数
+        self.epoch = 0         # 当前训练轮次
 
     def run(self):
+        """
+        运行训练主循环
+        """
         start_time = get_time_now()
         cfg = copy.deepcopy(self.cfg)
 
-        # resume training
+        # 恢复训练（如果配置中设置了resume）
         if cfg.training.resume:
             lastest_ckpt_path = self.get_checkpoint_path()
             if lastest_ckpt_path.is_file():
-                print(f"Resuming from checkpoint {lastest_ckpt_path}")
+                print(f"从checkpoint恢复训练 {lastest_ckpt_path}")
                 self.load_checkpoint(path=lastest_ckpt_path)
 
-        # configure dataset
+        # 配置数据集（根据配置文件实例化数据集）
         dataset: BaseImageDataset
         dataset = hydra.utils.instantiate(cfg.task.dataset)
         assert isinstance(dataset, BaseImageDataset)
@@ -92,16 +107,17 @@ class TrainACTWorkspace(BaseWorkspace):
         if cfg.training.use_ema:
             self.ema_model.set_normalizer(normalizer)
 
-        # configure ema
+        # 配置EMA（指数移动平均）
         ema: EMAModel = None
         if cfg.training.use_ema:
             ema = hydra.utils.instantiate(
                 cfg.ema,
                 model=self.ema_model)
 
-        # configure env
+        # 配置环境（如果不是真实环境）
         if not self.is_real:
             env_runner: BaseImageRunner
+            # 检查是否需要进行环境rollout（策略在环境中执行）
             is_env_rollout = ((cfg.task.env_runner.n_test + cfg.task.env_runner.n_train + cfg.task.env_runner.n_test_vis + cfg.task.env_runner.n_train_vis) > 0)
             if is_env_rollout:
                 env_runner = hydra.utils.instantiate(
@@ -109,7 +125,7 @@ class TrainACTWorkspace(BaseWorkspace):
                     output_dir=self.output_dir)
                 assert isinstance(env_runner, BaseImageRunner)
         else:
-            is_env_rollout = False
+            is_env_rollout = False # 真实环境下不进行模拟rollout
 
         # configure logging
         wandb_run = wandb.init(
@@ -148,13 +164,14 @@ class TrainACTWorkspace(BaseWorkspace):
             cfg.training.val_every = 1
             cfg.training.sample_every = 1
 
-        # training loop
+        # 训练主循环
         log_path = os.path.join(self.output_dir, 'logs.json.txt')
         with JsonLogger(log_path) as json_logger:
             for local_epoch_idx in range(cfg.training.num_epochs):
                 step_log = dict()
-                # ========= train for this epoch ==========
+                # ========= 本轮训练 ==========
                 train_losses = list()
+                # 使用tqdm创建进度条
                 with tqdm.tqdm(train_dataloader, desc=f"Training epoch {self.epoch}", 
                         leave=False, mininterval=cfg.training.tqdm_interval_sec) as tepoch:
                     for batch_idx, batch in enumerate(tepoch):
@@ -173,7 +190,7 @@ class TrainACTWorkspace(BaseWorkspace):
                         #     for key in batch['obs']:
                         #         batch['obs'][key] = batch['obs'][key][~d3fields_mask]
                         #     batch['action'] = batch['action'][~d3fields_mask]
-                        
+
                         batch = dict_apply(batch, lambda x: x.to(device, non_blocking=True))
                         if train_sampling_batch is None:
                             train_sampling_batch = batch
@@ -181,10 +198,13 @@ class TrainACTWorkspace(BaseWorkspace):
 
                         # compute loss
                         # forward_start = time.time()
+                        # 计算损失
                         raw_loss = self.model.compute_loss(batch)
                         # print(f'forward time: {time.time()-forward_start}')
                         # backward_start = time.time()
+                        # 梯度累积：将损失除以累积步数
                         loss = raw_loss / cfg.training.gradient_accumulate_every
+                        # 反向传播计算梯度
                         loss.backward()
 
                         # step optimizer
@@ -193,7 +213,7 @@ class TrainACTWorkspace(BaseWorkspace):
                             self.optimizer.zero_grad()
                         # print(f'backward time: {time.time()-backward_start}')
                         
-                        # update ema
+                        # 更新EMA模型（如果启用
                         ema_start = time.time()
                         if cfg.training.use_ema:
                             ema.step(self.model)
@@ -226,16 +246,17 @@ class TrainACTWorkspace(BaseWorkspace):
                         # print(f'iter time: {time.time()-iter_start}')
                         # print()
 
-                # at the end of each epoch
-                # replace train_loss with epoch average
+                # 本轮训练结束，计算平均训练损失
+                # 用平均损失替换单步损失
                 train_loss = np.mean(train_losses)
                 step_log['train_loss'] = train_loss
 
-                # ========= eval for this epoch ==========
+                # ========= 本轮验证 ==========
+                # 选择要评估的模型（EMA模型或原始模型）
                 policy = self.model
                 if cfg.training.use_ema:
                     policy = self.ema_model
-                policy.eval()
+                policy.eval() # 设置模型为评估模式
                 
                 # checkpoint
                 if (self.epoch % cfg.training.checkpoint_every) == 0:
@@ -249,7 +270,7 @@ class TrainACTWorkspace(BaseWorkspace):
                         self.save_snapshot(use_thread=False)
                         time.sleep(1) # wait for the checkpoint to be written
 
-                # run rollout
+                # 在环境中执行策略（Rollout）
                 if is_env_rollout:
                     if (self.epoch % cfg.training.rollout_every) == 0 and self.epoch > 0:
                         # try:
@@ -262,9 +283,9 @@ class TrainACTWorkspace(BaseWorkspace):
 
                 # run validation
                 if (self.epoch % cfg.training.val_every) == 0:
-                    with torch.no_grad():
+                    with torch.no_grad(): # 关闭梯度计算，节省内存并加速
                         val_losses = list()
-                        val_action_mse_errors = list()
+                        val_action_mse_errors = list() # 动作预测的MSE误差
                         with tqdm.tqdm(val_dataloader, desc=f"Validation epoch {self.epoch}", 
                                 leave=False, mininterval=cfg.training.tqdm_interval_sec) as tepoch:
                             for batch_idx, batch in enumerate(tepoch):
@@ -290,7 +311,8 @@ class TrainACTWorkspace(BaseWorkspace):
                                     and batch_idx >= (cfg.training.max_val_steps-1):
                                     break
                                 print('break done')
-                                
+
+                                # 预测动作并计算MSE误差
                                 result = policy.predict_action(batch['obs'])
                                 pred_action = result['action_pred']
                                 mse = torch.nn.functional.mse_loss(pred_action, batch['action'])
@@ -303,7 +325,7 @@ class TrainACTWorkspace(BaseWorkspace):
                             step_log['val_action_mse_error'] = np.mean(val_action_mse_errors)
                     print('finish validation')
 
-                # run diffusion sampling on a training batch
+                # 在训练数据上进行扩散采样（评估模型在训练数据上的表现）
                 if (self.epoch % cfg.training.sample_every) == 0:
                     with torch.no_grad():
                         # sample trajectory from training set, and evaluate difference
@@ -351,8 +373,8 @@ class TrainACTWorkspace(BaseWorkspace):
                     time.sleep(1)
                     
                     print('checkpoint done')
-                # ========= eval end for this epoch ==========
-                policy.train()
+                # ========= 本轮验证结束 ==========
+                policy.train() # 将模型切换回训练模式
 
                 # end of epoch
                 # log of last step is combined with validation and rollout
@@ -367,6 +389,7 @@ class TrainACTWorkspace(BaseWorkspace):
     config_path=str(pathlib.Path(__file__).parent.parent.joinpath("config")), 
     config_name=pathlib.Path(__file__).stem)
 def main(cfg):
+    """主函数：实例化训练工作区并运行训练"""
     workspace = TrainACTWorkspace(cfg)
     workspace.run()
 

@@ -38,17 +38,17 @@ from d3fields.utils.my_utils import bcolors, depth2fgpcd, fps_np
 os.environ["HF_ENDPOINT"] = "https://hf-mirror.com"
 
 
-# NOTE: project 3D points to 2D image plane of multiple cameras
-# NOTE: Rt is the extrnsic matrix of the camera, K is the intrinsic matrix of the camera
+# 将3D点投影到多个相机的2D图像平面
+# Rt是相机的外参矩阵，K是相机的内参矩阵
 def project_points_coords(pts, Rt, K):
     """
-    :param pts:  [pn,3]
-    :param Rt:   [rfn,3,4]
-    :param K:    [rfn,3,3]
+    :param pts:  [pn,3] 三维点坐标集合
+    :param Rt:   [rfn,3,4] 相机外参矩阵集合
+    :param K:    [rfn,3,3] 相机内参矩阵集合
     :return:
-        coords:         [rfn,pn,2]
-        invalid_mask:   [rfn,pn]
-        depth:          [rfn,pn,1]
+        coords:         [rfn,pn,2] 投影后的二维坐标
+        invalid_mask:   [rfn,pn] 标记投影是否有效的掩码
+        depth:          [rfn,pn,1] 投影点的深度值
     """
     pn = pts.shape[0]
     hpts = torch.cat([pts, torch.ones([pn, 1], device=pts.device, dtype=pts.dtype)], 1)
@@ -66,7 +66,7 @@ def project_points_coords(pts, Rt, K):
     return pts_2d, ~(invalid_mask[..., 0]), depth
 
 
-# NOTE: sample and interpolate the features at the points location from the feature map
+# 在特征图上对指定点位置进行采样和插值获取特征
 def interpolate_feats(
     feats,
     points,
@@ -77,14 +77,14 @@ def interpolate_feats(
     inter_mode="bilinear",
 ):
     """
-    :param feats:   b,f,h,w
-    :param points:  b,n,2
-    :param h:       float
-    :param w:       float
-    :param padding_mode:
-    :param align_corners:
-    :param inter_mode:
-    :return: feats_inter: b,n,f
+    :param feats:   b,f,h,w 特征图
+    :param points:  b,n,2 要采样的点坐标
+    :param h:       图像高度
+    :param w:       图像宽度
+    :param padding_mode: 边界填充模式
+    :param align_corners: 是否对齐角落像素
+    :param inter_mode: 插值模式
+    :return: feats_inter: b,n,f 插值后的特征
     """
     b, _, ch, cw = feats.shape
     if h is None and w is None:
@@ -103,7 +103,7 @@ def interpolate_feats(
     return feats_inter
 
 
-# NOTE: resulting tensor is a 2D tensor where each row represents a point in 3D space
+# 创建初始网格，结果是一个二维张量，每行代表3D空间中的一个点
 def create_init_grid(boundaries, step_size):
     x_lower, x_upper = boundaries["x_lower"], boundaries["x_upper"]
     y_lower, y_upper = boundaries["y_lower"], boundaries["y_upper"]
@@ -115,7 +115,7 @@ def create_init_grid(boundaries, step_size):
     coords = torch.stack([xx, yy, zz], dim=-1).reshape(-1, 3)
     return coords, xx.shape
 
-
+# 将实例掩码转换为one-hot编码
 def instance2onehot(instance, N=None):
     # :param instance: [**dim] numpy array uint8, val from 0 to N-1
     # :return: [**dim, N] numpy array bool
@@ -136,7 +136,7 @@ def instance2onehot(instance, N=None):
             out[..., i] = instance == i
     return out
 
-
+# 将one-hot编码转换为实例掩码
 def onehot2instance(one_hot_mask):
     # :param one_hot_mask: [**dim, N] numpy array float32 or bool (probalistic or not)
     # :return: [**dim] numpy array uint8, val from 0 to N-1
@@ -147,7 +147,7 @@ def onehot2instance(one_hot_mask):
     else:
         raise NotImplementedError
 
-
+# 初始化低级内存管理函数，用于体素与点云之间的转换
 def _init_low_level_memory(lower_bound, higher_bound, voxel_size, voxel_num):
     def pcd_to_voxel(pcds):
         if type(pcds) == list:
@@ -212,17 +212,17 @@ def _init_low_level_memory(lower_bound, higher_bound, voxel_size, voxel_num):
         index_to_pcd,
     )
 
-
+# 移除与点云接近的掩码区域
 def rm_mask_close_to_pcd(depth, mask, pcd, K, pose):
-    # remove the mask that is close to the pcd
-    # the mask is in the camera frame with intrinsics K and pose
-    # the pcd is in the world frame
-    # :param depth: (H, W) numpy array float32
-    # :param mask: (H, W) numpy array bool
-    # :param pcd: (N, 3) numpy array float32
-    # :param K: (3, 3) numpy array float32
-    # :param pose: (4, 4) numpy array float32, that transforms points from world frame to camera frame
-    # :return: (H, W) numpy array bool
+    # 移除掩码中与已有点云距离过近的区域
+    # 掩码位于相机坐标系，具有内参K和位姿pose
+    # 点云位于世界坐标系
+    # :param depth: (H, W) 深度图像
+    # :param mask: (H, W) 掩码图像
+    # :param pcd: (N, 3) 点云数据
+    # :param K: (3, 3) 相机内参
+    # :param pose: (4, 4) 位姿矩阵（世界->相机）
+    # :return: 过滤后的掩码
     cam_params = [K[0, 0], K[1, 1], K[0, 2], K[1, 2]]
     pcd_in_cam = depth2fgpcd(
         depth=depth, mask=mask, cam_params=cam_params, preserve_zero=True
@@ -243,26 +243,27 @@ def rm_mask_close_to_pcd(depth, mask, pcd, K, pose):
 
 
 class Fusion:
+    """融合多个视图信息的核心类，用于3D场景重建和特征融合"""
     def __init__(
         self, num_cam, feat_backbone="dinov2", device="cuda:0", dtype=torch.float32
     ):
         self.device = device
         self.dtype = dtype
 
-        # hyper-parameters
+        # 超参数：距离权重计算中的参数
         self.mu = 0.02
 
-        # curr_obs_torch is a dict contains:
-        # - 'dino_feats': (K, patch_h, patch_w, feat_dim) torch tensor, dino features
-        # - 'depth': (K, H, W) torch tensor, depth images
-        # - 'pose': (K, 4, 4) torch tensor, poses of the images
-        # - 'K': (K, 3, 3) torch tensor, intrinsics of the images
+        # curr_obs_torch存储当前观测的张量数据：
+        # - 'dino_feats': (K, patch_h, patch_w, feat_dim) DINO特征
+        # - 'depth': (K, H, W) 深度图像
+        # - 'pose': (K, 4, 4) 相机位姿
+        # - 'K': (K, 3, 3) 相机内参
         self.curr_obs_torch = {}
         self.H = -1
         self.W = -1
         self.num_cam = num_cam
 
-        # dino feature extractor
+        # 初始化特征提取器
         self.feat_backbone = feat_backbone
         if self.feat_backbone == "dinov2":
             self.dinov2_feat_extractor = torch.hub.load(
@@ -270,10 +271,10 @@ class Fusion:
             ).to(self.device)
         else:
             raise NotImplementedError
-        self.dinov2_feat_extractor.eval()
+        self.dinov2_feat_extractor.eval() # 设置为评估模式
         self.dinov2_feat_extractor.to(dtype=self.dtype)
 
-        # load Grounding DINO model
+        # 加载Grounding DINO模型（用于目标检测与分割）
         curr_path = os.path.dirname(os.path.abspath(__file__))
         # config_file = os.path.join(
         #     groundingdino.__path__[0], "config/GroundingDINO_SwinT_OGC.py"
@@ -299,28 +300,40 @@ class Fusion:
             #     "wget https://github.com/IDEA-Research/GroundingDINO/releases/download/v0.1.0-alpha/groundingdino_swint_ogc.pth"
             # )
             # os.system(f"mv groundingdino_swint_ogc.pth {ckpts_dir}")
-        sam_checkpoint = os.path.join(curr_path, "ckpts/sam_vit_h_4b8939.pth")
+        # 加载SAM模型（用于分割） 因为VIT-H太大了，换成mobile-sam
+        # sam_checkpoint = os.path.join(curr_path, "ckpts/sam_vit_h_4b8939.pth")
+        # if not os.path.exists(sam_checkpoint):
+        #     print("Downloading SAM model...")
+        #     ckpts_dir = os.path.join(curr_path, "ckpts")
+        #     os.system(f"mkdir -p {ckpts_dir}")
+        #     os.system(
+        #         "wget https://dl.fbaipublicfiles.com/segment_anything/sam_vit_h_4b8939.pth"
+        #     )
+        #     os.system(f"mv sam_vit_h_4b8939.pth {ckpts_dir}")
+        # self.ground_dino_model = GroundingDINOModel(
+        #     config_file, grounded_checkpoint, device=self.device
+        # )
+        #
+        # # 初始化SAM预测器
+        # model_type = "vit_h"
+        # # sam_checkpoint = "/home/yitong/diffusion/diffusion_policy_code/d3fields_dev/d3fields/ckpts/mobile_sam.pt"
+        # mobile_sam = sam_model_registry[model_type](checkpoint=sam_checkpoint)
+        # mobile_sam.to(device=self.device)
+        # mobile_sam.eval()
+        # self.sam_model = SamPredictor(mobile_sam)
+        sam_checkpoint = os.path.join(curr_path, "ckpts/mobile_sam.pt")
         if not os.path.exists(sam_checkpoint):
-            print("Downloading SAM model...")
-            ckpts_dir = os.path.join(curr_path, "ckpts")
-            os.system(f"mkdir -p {ckpts_dir}")
-            os.system(
-                "wget https://dl.fbaipublicfiles.com/segment_anything/sam_vit_h_4b8939.pth"
-            )
-            os.system(f"mv sam_vit_h_4b8939.pth {ckpts_dir}")
+            raise FileNotFoundError(f"MobileSAM checkpoint not found: {sam_checkpoint}. "
+                                    "请将 mobile_sam.pt 放到 d3fields/ckpts/ 下，或修改此路径。")
         self.ground_dino_model = GroundingDINOModel(
-            config_file, grounded_checkpoint, device=self.device
-        )
-
-        model_type = "vit_h"
-        # sam_checkpoint = "/home/yitong/diffusion/diffusion_policy_code/d3fields_dev/d3fields/ckpts/mobile_sam.pt"
+            config_file, grounded_checkpoint, device=self.device)
+        model_type = "vit_t"  # MobileSAM 官方推荐的轻量模型
         mobile_sam = sam_model_registry[model_type](checkpoint=sam_checkpoint)
         mobile_sam.to(device=self.device)
         mobile_sam.eval()
-
         self.sam_model = SamPredictor(mobile_sam)
 
-        # load XMem mode
+        # 加载XMem模型（用于视频目标跟踪）
         XMem_path = os.path.join(curr_path, "XMem/saves/XMem.pth")
         print(XMem_path)
         if not os.path.exists(XMem_path):
@@ -331,6 +344,7 @@ class Fusion:
                 "wget https://github.com/hkchengrex/XMem/releases/download/v1.0/XMem.pth --no-check-certificate"
             )
             os.system(f"mv XMem.pth {ckpts_dir}")
+        # 加载XMem模型（用于视频目标跟踪）
         xmem_config = {
             "model": XMem_path,
             "disable_long_term": False,
@@ -354,6 +368,7 @@ class Fusion:
         model_weights = torch.load(xmem_config["model"])
         network.load_weights(model_weights, init_as_zero_if_needed=True)
         self.xmem_mapper = MaskMapper()
+        # 加载XMem模型（用于视频目标跟踪）
         self.xmem_processors = [
             InferenceCore(network, config=xmem_config) for _ in range(self.num_cam)
         ]
@@ -395,13 +410,16 @@ class Fusion:
         self.env_pcd = None
 
     def eval(self, pts, return_names=["dino_feats", "mask"], return_inter=False):
-        # :param pts: (N, 3) torch tensor in world frame
-        # :param return_names: a set of {'dino_feats', 'mask'}
-        # :return: output: dict contains:
-        #          - 'dist': (N) torch tensor, dist to the closest point on the surface
-        #          - 'dino_feats': (N, f) torch tensor, the features of the points
-        #          - 'mask': (N, NQ) torch tensor, the query masks of the points
-        #          - 'valid_mask': (N) torch tensor, whether the point is valid
+        """
+        评估3D点在场景中的属性
+        :param pts: (N, 3) 世界坐标系中的三维点张量
+        :param return_names: 需要返回的属性集合 {'dino_feats', 'mask'}
+        :return: output: 包含评估结果的字典:
+                 - 'dist': (N) 到表面的最近距离
+                 - 'dino_feats': (N, f) 点的特征
+                 - 'mask': (N, NQ) 点的掩码信息
+                 - 'valid_mask': (N) 点是否有效的标记
+        """
         try:
             assert len(self.curr_obs_torch) > 0
         except:
@@ -411,13 +429,13 @@ class Fusion:
         assert len(pts.shape) == 2
         assert pts.shape[1] == 3
 
-        # transform pts to camera pixel coords and get the depth
+        # 将3D点投影到各相机像素坐标并获取深度
         pts_2d, valid_mask, pts_depth = project_points_coords(
             pts, self.curr_obs_torch["pose"], self.curr_obs_torch["K"]
         )
         pts_depth = pts_depth[..., 0]  # [rfn,pn]
 
-        # get interpolated depth and features
+        # 插值获取深度和特征
         inter_depth = interpolate_feats(
             self.curr_obs_torch["depth"].unsqueeze(1),
             pts_2d,
@@ -435,11 +453,11 @@ class Fusion:
         #                                 align_corners=True,
         #                                 inter_mode='bilinear') # [rfn,pn,3]
 
-        # compute the distance to the closest point on the surface
+        # 计算到表面的距离
         dist = inter_depth - pts_depth  # [rfn,pn]
         dist_valid = (inter_depth > 0.0) & valid_mask & (dist > -self.mu)  # [rfn,pn]
 
-        # distance-based weight
+        # 基于距离的权重计算（距离越近权重越高）
         dist_weight = torch.exp(
             torch.clamp(self.mu - torch.abs(dist), max=0) / self.mu
         )  # [rfn,pn]
@@ -498,18 +516,18 @@ class Fusion:
         
 
     def eval_dist_to_sel_feats(self, feats, obj_name):
-        """output the heatmap of points to one object's selected features
-
-        Args:
-            feats (torch.Tensor): [pn, f] features
-            obj_name (string): object name
-        Output:
-            heatmap (torch.Tensor): [pn, sn] heatmap ranging from 0 to 1, where 1 means the point's feature is close to the object's selected features
+        """
+           计算点特征与特定物体选定特征的相似度热图
+           Args:
+               feats (torch.Tensor): [pn, f] 点特征
+               obj_name (string): 物体名称
+           Output:
+               heatmap (torch.Tensor): [pn, sn] 热图（0到1），值越高表示特征越相似
         """
         if not hasattr(self, "sel_feats"):
             self.sel_feats_dict = {}
 
-        # load the selected features for the first time
+        # 首次加载特定物体的选定特征
         if obj_name not in self.sel_feats_dict:
             repo_dir = os.path.dirname(os.path.abspath(__file__))
             sel_feats_path = os.path.join(repo_dir, "sel_feats", f"{obj_name}.npy")
@@ -526,7 +544,7 @@ class Fusion:
         # # normalize the distance
         # heatmap = torch.exp(-dist * 0.1) # [pn, sn]
 
-        # compute cosine similarity
+        # 计算余弦相似度（比欧氏距离更适合特征比较）
         heatmap = F.cosine_similarity(
             feats[:, None, :], sel_feats[None, ...], dim=-1
         )  # [pn, sn]
@@ -536,11 +554,14 @@ class Fusion:
         return heatmap
 
     def eval_dist(self, pts):
-        # this version does not clamp the distance or change the invalid points to 1e3
-        # this is for grasper planner to find the grasping pose that does not penalize the depth
-        # :param pts: (N, 3) torch tensor in world frame
-        # :return: output: dict contains:
-        #          - 'dist': (N) torch tensor, dist to the closest point on the surface
+        """
+         评估3D点到表面的距离（不进行截断处理）
+         用于抓取规划，不对深度进行惩罚
+         :param pts: (N, 3) 世界坐标系中的三维点张量
+         :return: output: 包含距离的字典:
+                  - 'dist': (N) 到表面的距离
+                  - 'valid_mask': (N) 点是否有效的标记
+         """
         try:
             assert len(self.curr_obs_torch) > 0
         except:
@@ -604,6 +625,7 @@ class Fusion:
         return outputs
 
     def extract_dinov2_features(self, imgs, params):
+        """提取DINOv2特征"""
         K, H, W, _ = imgs.shape
 
         patch_h = params["patch_h"]
@@ -638,21 +660,24 @@ class Fusion:
         return features
 
     def extract_features(self, imgs, params):
-        # :param imgs (K, H, W, 3) np array, color images
-        # :param params: dict contains:
-        #                - 'patch_h', 'patch_w': int, the size of the patch
-        # :return features: (K, patch_h, patch_w, feat_dim) np array, features of the images
+        """
+        提取图像特征
+        :param imgs (K, H, W, 3) 彩色图像数组
+        :param params: 包含'patch_h', 'patch_w'的字典
+        :return features: (K, patch_h, patch_w, feat_dim) 特征数组
+        """
         if self.feat_backbone == "dinov2":
             return self.extract_dinov2_features(imgs, params)
         else:
             raise NotImplementedError
 
     def xmem_process(self, rgb, mask):
-        # track the mask using XMem
-        # :param: rgb: (K, H, W, 3) np array, color image
-        # :param: mask: None or (K, H, W) torch tensor, mask
-        # return: out_masks: (K, H, W) torch tensor, mask
-        # rgb_tensor = torch.zeros((self.num_cam, 3, self.H, self.W), device=self.device, dtype=torch.float32)
+        """
+        使用XMem跟踪掩码
+        :param: rgb: (K, H, W, 3) 彩色图像
+        :param: mask: 掩码或None
+        :return: out_masks: (K, H, W) 跟踪后的掩码
+        """
         with torch.no_grad():
             rgb_tensor = []
             for i in range(self.num_cam):
@@ -733,11 +758,15 @@ class Fusion:
         return out_masks.to(self.device, dtype=self.dtype)
 
     def update(self, obs, update_dino=True):
-        # :param obs: dict contains:
-        #             - 'color': (K, H, W, 3) np array, color image
-        #             - 'depth': (K, H, W) np array, depth image
-        #             - 'pose': (K, 4, 4) np array, camera pose
-        #             - 'K': (K, 3, 3) np array, camera intrinsics
+        """
+        更新当前观测数据
+        :param obs: 包含以下键的字典:
+                 - 'color': (K, H, W, 3) 彩色图像
+                 - 'depth': (K, H, W) 深度图像
+                 - 'pose': (K, 4, 4) 相机位姿
+                 - 'K': (K, 3, 3) 相机内参
+        :param update_dino: 是否更新DINO特征
+        """
         self.num_cam = obs["color"].shape[0]
         color = obs["color"]
         params = {
@@ -764,6 +793,7 @@ class Fusion:
         _, self.H, self.W = obs["depth"].shape
 
     def update_dino(self):
+        """更新DINO特征（单独调用）"""
         color = self.curr_obs_torch["masked_color"]
         params = {
             "patch_h": color.shape[1] // 10,
@@ -811,6 +841,13 @@ class Fusion:
         )
 
     def merge_instances_from_new_view(self, instances_info, i, boundaries):
+        """
+         从新视图合并实例
+         :param instances_info: 现有实例信息
+         :param i: 当前视图索引
+         :param boundaries: 场景边界
+         :return: 更新后的实例信息
+         """
         mask_label = self.curr_obs_torch["mask_label"][i]
         assert mask_label[0] == "background"
         for j, label in enumerate(mask_label):
@@ -889,6 +926,12 @@ class Fusion:
         return instances_info
 
     def vox_idx_iou(self, vox_idx_1, vox_idx_2):
+        """
+        计算两个体素索引集合的IoU
+        :param vox_idx_1: 第一个体素索引集合
+        :param vox_idx_2: 第二个体素索引集合
+        :return: IoU及相关指标
+        """
         intersection = len(set(vox_idx_1).intersection(set(vox_idx_2)))
         union = len(set(vox_idx_1).union(set(vox_idx_2)))
         return intersection / union, len(vox_idx_1) / union, len(vox_idx_2) / union
@@ -896,6 +939,14 @@ class Fusion:
     def merge_instances_from_new_view_vox_ver(
         self, instances_info, i, boundaries, merge_iou=0.25
     ):
+        """
+        基于体素索引的实例合并（新版本）
+        :param instances_info: 现有实例信息
+        :param i: 当前视图索引
+        :param boundaries: 场景边界
+        :param merge_iou: 合并的IoU阈值
+        :return: 更新后的实例信息
+        """
         mask_label = self.curr_obs_torch["mask_label"][i]
         # assert mask_label[0] == "background"
         for j, label in enumerate(mask_label):
@@ -958,6 +1009,12 @@ class Fusion:
         return instances_info
 
     def del_partial_pcd(self, instance_info, pcd_idx):
+        """
+        删除实例点云中的部分点
+        :param instance_info: 实例信息
+        :param pcd_idx: 需要删除的点索引
+        :return: 更新后的实例信息
+        """
         start_idx = 0
         for view_idx in instance_info["pcd"].keys():
             end_idx = start_idx + instance_info["pcd"][view_idx].shape[0]
@@ -972,6 +1029,12 @@ class Fusion:
         return instance_info
 
     def del_partial_vox_idx(self, instance_info, vox_idx):
+        """
+         删除实例中的部分体素索引
+         :param instance_info: 实例信息
+         :param vox_idx: 需要删除的体素索引
+         :return: 更新后的实例信息
+         """
         curr_vox_idx = set(instance_info["vox_idx"])
         for vox_i in vox_idx:
             if vox_i in instance_info["conf_per_pt"]:
@@ -983,6 +1046,11 @@ class Fusion:
 
 
     def filter_instances(self, instances_info):
+        """
+        过滤实例（基于点云）
+        :param instances_info: 实例信息列表
+        :return: 过滤后的实例信息列表
+        """
         to_delete = []
 
         # Filter 1: filter instances that have a large IoU with other instances
@@ -1125,7 +1193,7 @@ class Fusion:
                 if pcd_j.shape[0] < 10:
                     to_delete.append(idx_j)
 
-        # Filter 2: filter certain instances used as background
+        # 过滤2：过滤特定的背景实例
         for idx_i, instance_i in enumerate(instances_info):
             if idx_i in to_delete:
                 continue
@@ -1134,7 +1202,7 @@ class Fusion:
                 to_delete.append(idx_i)
                 continue
 
-        # Filter 3: filter instances that are too small
+        # 过滤3：过滤点太少的实例
         for idx_i, instance_i in enumerate(instances_info):
             if idx_i in to_delete:
                 continue
@@ -1145,16 +1213,21 @@ class Fusion:
             if pcd_i.shape[0] < 10:
                 to_delete.append(idx_i)
                 continue
-
+        # 按逆序删除实例（避免索引偏移）
         for idx in sorted(to_delete, reverse=True):
             del instances_info[idx]
 
         return instances_info
 
     def filter_instances_vox_ver(self, instances_info):
-        to_delete = []
+        """
+        过滤实例（基于体素版本）
+        :param instances_info: 实例信息列表
+        :return: 过滤后的实例信息列表
+        """
+        to_delete = [] # 存储需要删除的实例索引
 
-        # Filter 1: filter instances that have a large IoU with other instances
+        # 存储需要删除的实例索引
         for idx_i, instance_i in enumerate(instances_info):
             if idx_i in to_delete:
                 continue
@@ -1206,7 +1279,7 @@ class Fusion:
                 if len(instance_j["vox_idx"]) < 10:
                     to_delete.append(idx_j)
 
-        # Filter 2: filter certain instances used as background
+        # 存储需要删除的实例索引
         for idx_i, instance_i in enumerate(instances_info):
             if idx_i in to_delete:
                 continue
@@ -1215,7 +1288,7 @@ class Fusion:
                 to_delete.append(idx_i)
                 continue
 
-        # Filter 3: filter instances that are too small
+        # 存储需要删除的实例索引
         for idx_i, instance_i in enumerate(instances_info):
             if idx_i in to_delete:
                 continue
@@ -1231,7 +1304,12 @@ class Fusion:
         return instances_info
 
     def reorder_instances(self, instances_info, query_texts):
-        # reorder instances based on the query texts
+        """
+        根据查询文本重新排序实例
+        :param instances_info: 实例信息列表
+        :param query_texts: 查询文本列表
+        :return: 重新排序后的实例信息列表
+        """
         new_instances_info = []
         for query_text in ["background"] + query_texts:
             for instance_info in instances_info:
@@ -1240,6 +1318,10 @@ class Fusion:
         return new_instances_info
 
     def swap_instance_mask(self, instances_info):
+        """
+        交换实例掩码，更新为合并后的掩码
+        :param instances_info: 实例信息列表
+        """
         self.curr_obs_torch["mask"] = torch.zeros(
             (self.num_cam, self.H, self.W), device=self.device, dtype=torch.uint8
         )
@@ -1259,14 +1341,24 @@ class Fusion:
     def align_instance_mask_v3(
         self, queries, boundaries, expected_labels=None, voxel_size=0.02, merge_iou=0.25
     ):
+        """
+        对齐实例掩码版本3
+        :param queries: 查询文本列表
+        :param boundaries: 场景边界
+        :param expected_labels: 预期的标签列表
+        :param voxel_size: 体素大小
+        :param merge_iou: 合并的IoU阈值
+        """
         queries = ["battery"]
         self.iou_threshold = 0.005
         instances_info = []
-        # each instance is a dict containing:
-        # - 'label': the label of the instance
-        # - 'pcd': a dict mapping from view idx to point cloud
-        # - 'conf': a dict mapping from view idx to confidence score
-        # - 'idx': a dict mapping from view idx to mask index in that view
+        # 每个实例是一个字典，包含：
+        # - 'label': 实例标签
+        # - 'pcd': 从视图索引映射到点云的字典
+        # - 'conf': 从视图索引映射到置信度的字典
+        # - 'idx': 从视图索引映射到该视图中掩码索引的字典
+
+        # 计算边界
         lower_bound = np.array(
             [boundaries["x_lower"], boundaries["y_lower"], boundaries["z_lower"]]
         )
@@ -1318,7 +1410,11 @@ class Fusion:
         )
 
     def align_with_prev_mask(self, mask):
-        # :param new_mask: [num_cam, H, W, num_instance] torch tensor, the new detected mask
+        """
+       将新掩码与先前的掩码对齐
+       :param new_mask: [num_cam, H, W, num_instance] 新检测到的掩码
+       :return: 对齐后的掩码
+       """
         out_mask = torch.zeros_like(mask).to(self.device, dtype=torch.bool)
         for cam_i in range(self.num_cam):
             for instance_i in range(len(self.track_ids)):
@@ -1343,6 +1439,17 @@ class Fusion:
         voxel_size=0.02,
         merge_iou=0.25,
     ):
+        """
+        基于文本查询获取实例掩码（不跟踪）
+        :param queries: 查询文本列表
+        :param thresholds: 阈值
+        :param boundaries: 场景边界
+        :param merge_all: 是否合并所有实例
+        :param expected_labels: 预期标签
+        :param robot_pcd: 机器人点云（用于过滤）
+        :param voxel_size: 体素大小
+        :param merge_iou: 合并的IoU阈值
+        """
         if "color" not in self.curr_obs_torch:
             print("Please call update() first!")
             exit()
@@ -1454,11 +1561,21 @@ class Fusion:
         pause=False,
         track=True,
     ):
-        
+        """
+        基于边界框获取实例掩码
+        :param bbox_list: 边界框列表
+        :param boundaries: 场景边界
+        :param use_sam: 是否使用SAM
+        :param expected_labels: 预期标签
+        :param voxel_size: 体素大小
+        :param merge_iou: 合并的IoU阈值
+        :param pause: 是否暂停
+        :param track: 是否跟踪
+        """
         self.vis_sam = False
         self.save_vis_sam = False
         if "color" not in self.curr_obs_torch:
-            print("Please call update() first!")
+            print("请先调用update()!")
             exit()
 
         if not self.xmem_first_mask_loaded:
@@ -1877,6 +1994,15 @@ class Fusion:
         return tgt_mask
 
     def project_pcd_to_mask(self, pcd, pose, K):
+        """
+        将3D点云投影到图像平面生成掩码
+        参数:
+            pcd: 3D点云 [N, 3]
+            pose: 相机位姿 [相机数, 4, 4]
+            K: 相机内参 [相机数, 3, 3]
+        返回:
+            masks: 投影生成的掩码 [相机数, 高, 宽, 1]
+        """
         num_views = pose.shape[0]
         masks = []
 
@@ -1906,7 +2032,14 @@ class Fusion:
         return np.array(masks)[...,None]
 
     def dilate_mask(self,mask, threshold_distance):
-
+        """
+        根据实例索引提取掩码对应的3D点云
+        参数:
+            inst_idx_ls: 实例索引列表
+            boundaries: 3D空间边界（可选）
+        返回:
+            pcd: 提取的点云 [N, 3]
+        """
         from scipy.ndimage import distance_transform_edt
         distance = distance_transform_edt(mask == 0) 
         dilated_mask = (distance <= threshold_distance).astype(np.uint8)
@@ -1915,7 +2048,17 @@ class Fusion:
 
 
     def extract_masked_pcd(self, inst_idx_ls, boundaries=None):
-        # extract point cloud of the object instance with index inst_idx
+        """
+        从指定视图中提取掩码对应的3D点云
+        参数:
+            inst_idx_ls: 实例索引列表
+            view_idx_ls: 视图索引列表（仅支持单视图）
+            boundaries: 3D空间边界
+            downsample: 是否下采样
+        返回:
+            pcd: 提取的点云 [N, 3]
+        """
+        # 提取指定视图的图像、深度和掩码
         color = self.curr_obs_torch["color"]
         depth = self.curr_obs_torch["depth"].detach().cpu().numpy()
         mask = self.curr_obs_torch["mask"].detach().cpu().numpy()
@@ -1950,6 +2093,18 @@ class Fusion:
     def extract_masked_pcd_in_views(
         self, inst_idx_ls, view_idx_ls, boundaries, downsample=True
     ):
+        """
+       提取指定边界框内的点云（可排除特定点或颜色）
+       参数:
+           boundaries: 3D空间边界
+           downsample: 是否下采样
+           downsample_r: 下采样半径
+           excluded_pts: 需排除的点云
+           exclude_threshold: 排除距离阈值
+           exclude_colors: 需排除的颜色列表
+       返回:
+           pcd: 提取的点云 [N, 3]
+       """
         assert len(view_idx_ls) == 1
         # extract point cloud of the object instance with index inst_idx
         color = self.curr_obs_torch["color"][view_idx_ls]
@@ -2020,6 +2175,7 @@ class Fusion:
         return pcd
 
     def get_query_obj_pcd(self):
+        """提取查询目标的点云（排除背景）"""
         color = self.curr_obs_torch["color"]
         depth = self.curr_obs_torch["depth"].detach().cpu().numpy()
         mask = self.curr_obs_torch["mask"].detach().cpu().numpy()
@@ -2379,15 +2535,13 @@ class Fusion:
         mask_idx: list[int],
         fixed_pts: np.ndarray,
     ) -> np.ndarray:
-        """compute the attention map of the pcd
-
-        Args:
-            pcd (np.ndarray): the point cloud - assuming pcd are valid
-            mask_idx (List[int]): the indices of mask that we are interested in
-            fixed_pts (np.ndarray): the fixed points. If pcd is close to fixed_pts, the attention map should be high.
-
-        Returns:
-            np.ndarray: the attention map
+        """计算点云的注意力图
+        参数:
+            pcd (np.ndarray): 点云 - 假设点都是有效的
+            mask_idx (List[int]): 我们感兴趣的掩码索引
+            fixed_pts (np.ndarray): 固定点。如果点云靠近固定点，注意力图值应该高
+        返回:
+            np.ndarray: 注意力图
         """
         pcd_tensor = torch.from_numpy(pcd).to(self.device, dtype=self.dtype)
         attention_map = np.zeros((pcd.shape[0],))
@@ -2888,19 +3042,28 @@ def test_grounded_sam():
             "wget https://github.com/IDEA-Research/GroundingDINO/releases/download/v0.1.0-alpha/groundingdino_swint_ogc.pth"
         )
         os.system(f"mv groundingdino_swint_ogc.pth {ckpts_dir}")
+    # if not os.path.exists(sam_checkpoint):
+    #     print("Downloading SAM model...")
+    #     ckpts_dir = os.path.join(curr_path, "ckpts")
+    #     os.system(f"mkdir -p {ckpts_dir}")
+    #     os.system(
+    #         "wget https://dl.fbaipublicfiles.com/segment_anything/sam_vit_h_4b8939.pth"
+    #     )
+    #     os.system(f"mv sam_vit_h_4b8939.pth {ckpts_dir}")
     if not os.path.exists(sam_checkpoint):
-        print("Downloading SAM model...")
-        ckpts_dir = os.path.join(curr_path, "ckpts")
-        os.system(f"mkdir -p {ckpts_dir}")
-        os.system(
-            "wget https://dl.fbaipublicfiles.com/segment_anything/sam_vit_h_4b8939.pth"
+        raise FileNotFoundError(
+            f"MobileSAM checkpoint not found: {sam_checkpoint}. "
+            "请将 mobile_sam.pt 放到 ckpts/ 下，或修改此路径。"
         )
-        os.system(f"mv sam_vit_h_4b8939.pth {ckpts_dir}")
     ground_dino_model = GroundingDINOModel(
         config_file, grounded_checkpoint, device=device
     )
-    sam_model = SamPredictor(build_sam(checkpoint=sam_checkpoint))
-    sam_model.model = sam_model.model.to(device)
+    # 按 MobileSAM 官方指引加载
+    model_type = "vit_t"
+    mobile_sam = sam_model_registry[model_type](checkpoint=sam_checkpoint)
+    mobile_sam.to(device=device)
+    mobile_sam.eval()
+    sam_model = SamPredictor(mobile_sam)
     mask, label, mask_conf, _ = grounded_instance_sam_new_ver(
         img, queries, ground_dino_model, sam_model, thresholds
     )

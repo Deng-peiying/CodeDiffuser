@@ -11,9 +11,7 @@ from d3fields.utils.draw_utils import aggr_point_cloud_from_data, merge_pcd
 from d3fields.utils.lmp_exec import Attention
 from d3fields.utils.lmp_utils import Vision, local_image_to_data_url, np2o3d, vis_pcd
 from diffusion_policy.common.kinematics_utils import KinHelper
-from tqdm import tqdm
-from utils.my_utils import bcolors
-
+from d3fields.utils.query_attention import add_addition_channel_pack
 
 
 def create_init_grid(boundaries, step_size):

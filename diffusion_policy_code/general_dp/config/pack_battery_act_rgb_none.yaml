@@ -45,7 +45,7 @@ checkpoint:
     mode: max
     monitor_key: test_mean_score
 dataloader:
-  batch_size: 128
+  batch_size: 64
   num_workers: 8
   persistent_workers: false
   pin_memory: true
@@ -160,7 +160,13 @@ task:
       - left_top_view
       - right_top_view
     policy_keys:
-      - d3fields
+    - direct_up_view_color  # 正上视角RGB图像（与obs定义对应）
+    - left_top_view_color   # 左上视角RGB图像
+    - left_bottom_view_color # 左下视角RGB图像
+    - right_top_view_color  # 右上视角RGB图像
+    - right_bottom_view_color # 右下视角RGB图像
+    - ee_pos                # 低维末端执行器位姿（与obs定义对应）
+    - embedding             # 语言嵌入（与obs定义对应，适配Lang-ACT）
     shape_meta: ${shape_meta}
     test_start_seed: 100000
     tqdm_interval_sec: 1.0
@@ -179,7 +185,7 @@ training:
   lr_warmup_steps: 2000
   max_train_steps: null
   max_val_steps: null
-  num_epochs: 600
+  num_epochs: 361
   resume: true
   rollout_every: 100
   sample_every: 5

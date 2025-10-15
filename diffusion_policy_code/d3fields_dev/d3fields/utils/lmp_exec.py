@@ -6,8 +6,10 @@ from openai import OpenAI
 from d3fields.utils.lmp_utils import Vision, text_from_path
 from d3fields.utils.my_utils import bcolors
 
-api_key = None
-client = OpenAI(api_key=api_key)
+client = OpenAI(
+    api_key="sk-rx0erSITxFDt0uA3E251C6DbA172409aBfF6526e79D5E1Df",
+    base_url="https://api.vveai.com/v1",
+)
 
 
 class Attention:

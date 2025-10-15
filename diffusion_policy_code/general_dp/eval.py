@@ -25,9 +25,9 @@ from utils.my_utils import NpEncoder, bcolors
 @click.option(
     "-c",
     "--checkpoint",
-    default="/mnt/data/diffusion_policy/2024.08.10/norm_false_attention_false_params_keep_batch_128/checkpoints/norm_false_attention_false_params_keep_batch_128.ckpt",
+    default="/home/dpy/Desktop/CodeDiffuser/dataset/rgb_battery/pack_battery_act_rgb/checkpoints/epoch=360.ckpt",
 )
-@click.option("-o", "--output_dir", default="/mnt/data/diffusion_out")
+@click.option("-o", "--output_dir", default="/home/dpy/Desktop/CodeDiffuser/data/diffusion_out")
 @click.option("-t", "--test_env_path", default=None)
 @click.option("-d", "--device", default="cuda:0")
 @click.option("--max_steps", default=240, type=int)
@@ -126,19 +126,19 @@ def main(
         cfg.task.env_runner.attention_mode = False
         cfg.task.env_runner.real_time_vis = True
         cfg.task.env_runner.pca_name = None
-        # cfg.task.env_runner.policy_keys = [
-        #     "direct_up_view_color",
-        #     "left_top_view_color",
-        #     "left_bottom_view_color",
-        #     "right_top_view_color",
-        #     "right_bottom_view_color",
-        #     "ee_pos",
-        #     "embedding",
-        # ]
-        cfg.task.env_runner.policy_keys = [
-            "d3fields",
-            # "embedding",
+        cfg.task.env_runner.policy_keys = [ #注意力使用这个
+            "direct_up_view_color",
+            "left_top_view_color",
+            "left_bottom_view_color",
+            "right_top_view_color",
+            "right_bottom_view_color",
+            "ee_pos",
+            "embedding",
         ]
+        # cfg.task.env_runner.policy_keys = [
+        #     "d3fields",
+        #     # "embedding",
+        # ]
         # cfg.task.env_runner.vis_3d = vis_3d
     # add sapien_env from dataset_dir
     import sys
@@ -148,7 +148,7 @@ def main(
 
     current_file_path = os.path.abspath(__file__)
     current_folder_path = os.path.dirname(current_file_path)
-    test_env_path = "/home/yitong/diffusion/diffusion_policy_code/eval_env" # os.path.join(current_folder_path, "eval_env")
+    test_env_path = "/home/dpy/Desktop/CodeDiffuser/diffusion_policy_code/eval_env" # os.path.join(current_folder_path, "eval_env")
 
     if test_env_path is None:
         sys.path.append(cfg.task.env_runner.dataset_dir)

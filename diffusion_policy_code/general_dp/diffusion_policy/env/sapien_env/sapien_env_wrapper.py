@@ -16,7 +16,7 @@ from gym import spaces
 from omegaconf import OmegaConf
 from tqdm import tqdm
 
-from sapien_env.gui.teleop_gui_trossen import TABLE_TOP_CAMERAS, GUIBase
+from sapien_env.gui.teleop_gui_trossen import TABLE_TOP_CAMERAS_DEFAULT, GUIBase
 from sapien_env.rl_env.base import BaseRLEnv
 from sapien_env.sim_env.constructor import add_default_scene_light
 
@@ -123,7 +123,7 @@ class SapienEnvWrapper:
         self.gui = GUIBase(
             env.scene, env.renderer, headless=True, resolution=(480, 360)
         )
-        for name, params in TABLE_TOP_CAMERAS.items():
+        for name, params in TABLE_TOP_CAMERAS_DEFAULT.items():
             split_name = name.split("_")
             split_name.append("view")
             rejoin_name = "_".join(split_name)
